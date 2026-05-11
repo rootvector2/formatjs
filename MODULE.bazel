@@ -108,7 +108,7 @@ go_sdk.download(version = "1.24.12")
 bazel_dep(name = "gazelle_ts", version = "0.3.3")
 git_override(
     module_name = "gazelle_ts",
-    commit = "e3579a043d2639b85877c051f3fedd2095a4b1a2",
+    commit = "8589971bf305ed0b5172ba2f162207bc8d05f363",
     remote = "https://github.com/hermeticbuild/gazelle_ts.git",
 )
 
