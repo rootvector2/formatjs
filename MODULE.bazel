@@ -89,7 +89,7 @@ bazel_dep(
 
 ######### Protobuf rules #########
 
-bazel_dep(name = "protobuf", version = "34.0.bcr.1", repo_name = "com_google_protobuf")
+bazel_dep(name = "protobuf", version = "34.1", repo_name = "com_google_protobuf")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 
 ######### Go + Gazelle #########
