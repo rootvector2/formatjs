@@ -1,24 +1,6 @@
-import {
-  type MessageFormatElement,
-  parse,
-} from '@formatjs/icu-messageformat-parser'
 import {outputFile} from 'fs-extra/esm'
-import {readFile} from 'fs/promises'
-import * as stringifyNs from 'json-stable-stringify'
-import {debug, warn, writeStdout} from '#packages/cli-lib/console_utils.js'
-import {
-  type Formatter,
-  resolveBuiltinFormatter,
-} from '#packages/cli-lib/formatters/index.js'
-import {
-  generateENXA,
-  generateENXB,
-  generateXXAC,
-  generateXXHA,
-  generateXXLS,
-} from '#packages/cli-lib/pseudo_locale.js'
-
-const stringify = (stringifyNs as any).default || stringifyNs
+import {debug, writeStdout} from '#packages/cli-lib/console_utils.js'
+import {compileWithNative} from '#packages/cli-lib/native.js'
 
 export type CompileFn = (msgs: any) => Record<string, string>
 
@@ -29,12 +11,8 @@ export interface CompileCLIOpts extends Opts {
    * The target file that contains compiled messages.
    */
   outFile?: string
-  /**
-   * Whether to follow symbolic links when traversing directories.
-   * Defaults to true for compatibility with pnpm symlinked node_modules.
-   */
-  followLinks?: boolean
 }
+
 export interface Opts {
   /**
    * Whether to compile message into AST instead of just string
@@ -46,10 +24,10 @@ export interface Opts {
    */
   skipErrors?: boolean
   /**
-   * Path to a formatter file that converts <translation_files> to
+   * Built-in formatter name that converts <translation_files> to
    * `Record<string, string>` so we can compile.
    */
-  format?: string | Formatter<unknown>
+  format?: string
   /**
    * Whether to compile to pseudo locale
    */
@@ -62,17 +40,19 @@ export interface Opts {
    */
   ignoreTag?: boolean
   /**
-   * An AbortSignal to cancel the compilation
+   * An AbortSignal to cancel the compilation before invoking native code.
    */
   signal?: AbortSignal
+  /**
+   * Whether to follow symbolic links when traversing directories.
+   * Defaults to true for compatibility with pnpm symlinked node_modules.
+   */
+  followLinks?: boolean
 }
 
 /**
- * Aggregate `inputFiles` into a single JSON blob and compile.
- * Also checks for conflicting IDs.
- * Then returns the serialized result as a `string` since key order
- * makes a difference in some vendor.
- * @param inputFiles Input files
+ * Compile extracted translation files with the native formatjs CLI binding.
+ * @param inputFiles Input files or glob patterns
  * @param opts Options
  * @returns serialized result in string format
  */
@@ -81,83 +61,31 @@ export async function compile(
   opts: Opts = {}
 ): Promise<string> {
   debug('Compiling files:', inputFiles)
-  const {ast, format, pseudoLocale, skipErrors, ignoreTag, signal} = opts
+  const {
+    ast,
+    format,
+    pseudoLocale,
+    skipErrors,
+    ignoreTag,
+    signal,
+    followLinks,
+  } = opts
   signal?.throwIfAborted()
-  const formatter = await resolveBuiltinFormatter(format)
 
-  const messages: Record<string, string> = {}
-  const messageAsts: Record<string, MessageFormatElement[]> = {}
-  const idsWithFileName: Record<string, string> = {}
-  const compiledFiles = await Promise.all(
-    inputFiles.map(f =>
-      readFile(f, {encoding: 'utf8', signal})
-        .then(content => JSON.parse(content))
-        .then(formatter.compile)
-    )
-  )
-  debug('Compiled files:', compiledFiles)
-  for (let i = 0; i < inputFiles.length; i++) {
-    const inputFile = inputFiles[i]
-    debug('Processing file:', inputFile)
-    const compiled = compiledFiles[i]
-    for (const id in compiled) {
-      if (messages[id] && messages[id] !== compiled[id]) {
-        throw new Error(`Conflicting ID "${id}" with different translation found in these 2 files:
-ID: ${id}
-Message from ${idsWithFileName[id]}: ${messages[id]}
-Message from ${inputFile}: ${compiled[id]}
-`)
-      }
-      try {
-        const msgAst = parse(compiled[id], {ignoreTag})
-        messages[id] = compiled[id]
-        switch (pseudoLocale) {
-          case 'xx-LS':
-            messageAsts[id] = generateXXLS(msgAst)
-            break
-          case 'xx-AC':
-            messageAsts[id] = generateXXAC(msgAst)
-            break
-          case 'xx-HA':
-            messageAsts[id] = generateXXHA(msgAst)
-            break
-          case 'en-XA':
-            messageAsts[id] = generateENXA(msgAst)
-            break
-          case 'en-XB':
-            messageAsts[id] = generateENXB(msgAst)
-            break
-          default:
-            messageAsts[id] = msgAst
-            break
-        }
-        idsWithFileName[id] = inputFile
-      } catch (e) {
-        warn(
-          'Error validating message "%s" with ID "%s" in file "%s"',
-          compiled[id],
-          id,
-          inputFile
-        )
-        if (!skipErrors) {
-          throw e
-        }
-      }
-    }
-  }
-
-  return (
-    stringify(ast ? messageAsts : messages, {
-      space: 2,
-      cmp: formatter.compareMessages || undefined,
-    }) ?? ''
-  )
+  return compileWithNative(inputFiles, {
+    ast,
+    format,
+    followLinks,
+    ignoreTag,
+    pseudoLocale,
+    skipErrors,
+  })
 }
 
 /**
- * Aggregate `inputFiles` into a single JSON blob and compile.
- * Also checks for conflicting IDs and write output to `outFile`.
- * @param inputFiles Input files
+ * Compile extracted translation files with the native formatjs CLI binding and
+ * write output to `outFile` when provided.
+ * @param inputFiles Input files or glob patterns
  * @param compileOpts options
  * @returns A `Promise` that resolves if file was written successfully
  */
